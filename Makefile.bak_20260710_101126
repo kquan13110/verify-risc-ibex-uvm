@@ -1,0 +1,120 @@
+ROOT := $(abspath .)
+IBEX_ROOT ?= $(abspath ../ibex_verify/ibex)
+LOWRISC_IP_DIR ?= $(IBEX_ROOT)/vendor/lowrisc_ip
+TB_ROOT := $(ROOT)
+QUESTA_UVM_HOME ?= /home/nguyenquan/RISCV/questasim/uvm-1.2
+QUESTA_INC ?= /home/nguyenquan/RISCV/questasim/include
+RISCV_GCC ?= /usr/bin/riscv64-unknown-elf-gcc
+RISCV_OBJCOPY ?= /usr/bin/riscv64-unknown-elf-objcopy
+RVDV_PYTHON ?= $(IBEX_ROOT)/.venv/bin/python
+PKG_CONFIG_PATH ?= /opt/spike-cosim/lib/pkgconfig
+
+BUILD := $(ROOT)/build
+WORK := $(BUILD)/work
+DPI_BUILD := $(BUILD)/dpi
+FW_BUILD := $(BUILD)/firmware
+TEST ?= ibex_smoke_test
+SEED ?= 1
+BIN ?= $(FW_BUILD)/smoke.bin
+LOG ?= $(BUILD)/logs/$(TEST)_$(SEED).log
+UCDB ?= $(BUILD)/coverage/$(TEST)_$(SEED).ucdb
+
+export IBEX_ROOT LOWRISC_IP_DIR TB_ROOT PKG_CONFIG_PATH
+
+.PHONY: help env firmware dpi compile run smoke random random-regression coverage-report clean
+
+help:
+	@echo "make smoke                         Build and run directed smoke + Spike"
+	@echo "make run TEST=<uvm_test> BIN=<bin> SEED=<n>"
+	@echo "make random RVDV_TEST=<name> SEED=<n>"
+	@echo "make random-regression RVDV_TEST=<name> SEED=<first> RVDV_SEEDS=10"
+	@echo "make compile                       Compile standalone UVM and Ibex RTL"
+	@echo "make coverage-report               Merge generated UCDBs and write reports"
+
+env:
+	@test -d "$(IBEX_ROOT)/rtl"
+	@command -v vlog >/dev/null
+	@command -v vsim >/dev/null
+	@test -x "$(RISCV_GCC)"
+	@test -x /opt/spike-cosim/bin/spike
+
+$(FW_BUILD)/smoke.elf: firmware/smoke.S firmware/link.ld
+	@mkdir -p $(FW_BUILD)
+	$(RISCV_GCC) -march=rv32imc -mabi=ilp32 -nostdlib -nostartfiles \
+	  -Wl,--no-relax -T firmware/link.ld -o $@ $<
+
+$(FW_BUILD)/smoke.bin: $(FW_BUILD)/smoke.elf
+	$(RISCV_OBJCOPY) -O binary $< $@
+
+firmware: $(FW_BUILD)/smoke.bin
+
+$(DPI_BUILD)/libibex_spike.so: tb/dpi/ibex_spike_dpi.cc Makefile
+	@mkdir -p $(DPI_BUILD)
+	g++ -std=c++17 -fPIC -O2 -I$(QUESTA_INC) -I$(IBEX_ROOT)/dv/cosim \
+	  $$(pkg-config --cflags riscv-riscv riscv-disasm riscv-fesvr) \
+	  -c tb/dpi/ibex_spike_dpi.cc -o $(DPI_BUILD)/ibex_spike_dpi.o
+	g++ -std=c++17 -fPIC -O2 -I$(QUESTA_INC) -I$(IBEX_ROOT)/dv/cosim \
+	  $$(pkg-config --cflags riscv-riscv riscv-disasm riscv-fesvr) \
+	  -c $(IBEX_ROOT)/dv/cosim/cosim_dpi.cc -o $(DPI_BUILD)/cosim_dpi.o
+	g++ -std=c++17 -fPIC -O2 -I$(QUESTA_INC) -I$(IBEX_ROOT)/dv/cosim \
+	  $$(pkg-config --cflags riscv-riscv riscv-disasm riscv-fesvr) \
+	  -c $(IBEX_ROOT)/dv/cosim/spike_cosim.cc -o $(DPI_BUILD)/spike_cosim.o
+	g++ -shared -static-libstdc++ -static-libgcc -o $@ \
+	  $(DPI_BUILD)/ibex_spike_dpi.o $(DPI_BUILD)/cosim_dpi.o \
+	  $(DPI_BUILD)/spike_cosim.o $$(pkg-config --libs riscv-riscv riscv-disasm riscv-fesvr)
+
+dpi: $(DPI_BUILD)/libibex_spike.so
+
+compile: env dpi
+	@mkdir -p $(BUILD)
+	@cd $(BUILD) && vmap -c >/dev/null
+	@cd $(BUILD) && test -d work || vlib work
+	@cd $(BUILD) && vmap mtiUvm $(QUESTA_UVM_HOME) >/dev/null
+	cd $(BUILD) && vlog -64 -work work -L mtiUvm -sv -mfcu -cuname ibex_uvm_cu \
+	  +define+RVFI +define+UVM +define+UVM_REGEX_NO_DPI +cover=sbecft \
+	  -suppress 2583,13314,13361 \
+	  -timescale 1ns/1ps -f $(ROOT)/filelists/rtl.f -f $(ROOT)/filelists/tb.f \
+	  -l $(BUILD)/compile.log
+
+run: compile
+	@mkdir -p $(dir $(LOG)) $(dir $(UCDB))
+	cd $(BUILD) && vsim -64 -c -modelsimini modelsim.ini -L mtiUvm -coverage \
+	  -dpicpppath /usr/bin/gcc -suppress 13408 \
+	  -sv_lib $(DPI_BUILD)/libibex_spike work.ibex_tb_top \
+	  -sv_seed $(SEED) +UVM_TESTNAME=$(TEST) +UVM_VERBOSITY=UVM_LOW \
+	  +bin=$(abspath $(BIN)) +cosim_log=$(BUILD)/logs/spike_$(TEST)_$(SEED).log \
+	  -l $(abspath $(LOG)) \
+	  -do "coverage save -onexit $(abspath $(UCDB)); run -all; quit -f"
+	@! grep -Eq "UVM_(FATAL|ERROR) *: *[1-9]|\\*\\* (Error|Fatal):" $(LOG)
+
+smoke: firmware run
+
+RVDV_TEST ?= riscv_arithmetic_basic_test
+RVDV_OUT := $(BUILD)/riscv_dv/$(RVDV_TEST)_$(SEED)
+random:
+	$(RVDV_PYTHON) scripts/gen_riscv_dv.py --test $(RVDV_TEST) --seed $(SEED) \
+	  --output $(RVDV_OUT) --out-bin $(RVDV_OUT)/test.bin --ibex-root $(IBEX_ROOT)
+	$(MAKE) run TEST=ibex_smoke_test SEED=$(SEED) BIN=$(RVDV_OUT)/test.bin \
+	  LOG=$(BUILD)/logs/$(RVDV_TEST)_$(SEED).log \
+	  UCDB=$(BUILD)/coverage/$(RVDV_TEST)_$(SEED).ucdb
+
+RVDV_SEEDS ?= 10
+random-regression:
+	$(RVDV_PYTHON) scripts/riscv_dv_regression.py --test $(RVDV_TEST) \
+	  --first-seed $(SEED) --seeds $(RVDV_SEEDS) --ibex-root $(IBEX_ROOT) \
+	  --output $(BUILD)/riscv_dv/$(RVDV_TEST)_regression_$(SEED)
+
+coverage-report:
+	@mkdir -p $(BUILD)/reports
+	vcover merge -quiet $(BUILD)/coverage/merged.ucdb \
+	  $(BUILD)/coverage/ibex_smoke_test_1.ucdb \
+	  $(BUILD)/coverage/ibex_waitstate_test_2.ucdb \
+	  $(BUILD)/coverage/ibex_reset_test_3.ucdb \
+	  $(BUILD)/coverage/riscv_arithmetic_basic_test_*.ucdb
+	vcover report -summary -codeAll -cvg -assert \
+	  -output $(BUILD)/reports/coverage_summary.txt $(BUILD)/coverage/merged.ucdb
+	vcover report -details -zeros -cvg \
+	  -output $(BUILD)/reports/coverage_uncovered.txt $(BUILD)/coverage/merged.ucdb
+
+clean:
+	rm -rf $(BUILD)

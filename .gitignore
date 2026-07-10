@@ -1,0 +1,35 @@
+# Build outputs
+build/
+work/
+out/
+
+# Questa/ModelSim
+transcript
+modelsim.ini
+vsim.wlf
+*.wlf
+*.ucdb
+*.vcd
+*.fst
+*.log
+
+# Generated binaries
+*.elf
+*.bin
+*.hex
+*.o
+*.so
+
+# Python/cache
+__pycache__/
+*.pyc
+.venv/
+
+# Editor/OS
+.vscode/
+.idea/
+*~
+.DS_Store
+
+# Traces
+trace_core_*.log

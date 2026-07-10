@@ -1,0 +1,34 @@
+  .section .vectors, "ax"
+  .option norvc
+  j trap_handler
+  .org 0x80
+
+  .globl _start
+_start:
+  li   s0, 0x80005000
+  li   t0, 32
+loop_work:
+  addi t1, t0, 7
+  sw   t1, 0(s0)
+  lw   t2, 0(s0)
+  bne  t2, t1, test_fail
+  addi t0, t0, -1
+  bne  t0, zero, loop_work
+  j    test_pass
+
+trap_handler:
+  j test_fail
+
+test_pass:
+  li   t0, 0x8ffffff8
+  li   t1, 0x00000001
+  sw   t1, 0(t0)
+1:
+  j 1b
+
+test_fail:
+  li   t0, 0x8ffffff8
+  li   t1, 0x00000101
+  sw   t1, 0(t0)
+2:
+  j 2b

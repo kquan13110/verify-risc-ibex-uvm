@@ -1,0 +1,71 @@
+== User plan regression summary ==
+
+Directed regression:
+  single_instr seed 11                          PASS
+  exception_illegal seed 12                     PASS
+  lsu_corner seed 13                            PASS
+  branch_jump seed 14                           PASS
+  csr_priv seed 15                              PASS
+  interrupt_debug seed 16                       PASS
+  pipeline_hazard seed 17                       PASS
+Directed totals: 7/7 PASS
+
+Coverage-closure stress regression:
+  lsu_stress seed 31                            PASS
+  exception_stress seed 32                      PASS
+  irq_wfi_stress seed 33                        PASS
+Coverage-closure stress totals: 3/3 PASS
+
+Coverage-closure pass2 regression:
+  trap_csr_stress seed 41                       PASS
+  mem_error_stress seed 42                      PASS
+  lsu_latency_stress seed 43                    PASS
+  reset_recovery_stress seed 44                 PASS
+Coverage-closure pass2 totals: 4/4 PASS
+
+Random RISC-V DV regression:
+  riscv_arithmetic_basic_test seed 100          PASS
+  riscv_arithmetic_basic_test seed 101          PASS
+  riscv_arithmetic_basic_test seed 102          PASS
+  riscv_arithmetic_basic_test seed 103          PASS
+  riscv_arithmetic_basic_test seed 104          PASS
+  riscv_jump_stress_test seed 300               PASS
+  riscv_jump_stress_test seed 301               PASS
+  riscv_jump_stress_test seed 302               PASS
+  riscv_jump_stress_test seed 303               PASS
+  riscv_jump_stress_test seed 304               PASS
+  riscv_loop_test seed 400                      PASS
+  riscv_loop_test seed 401                      PASS
+  riscv_loop_test seed 402                      PASS
+  riscv_loop_test seed 403                      PASS
+  riscv_loop_test seed 404                      PASS
+  riscv_rand_instr_test seed 200                PASS
+  riscv_rand_instr_test seed 201                PASS
+  riscv_rand_instr_test seed 202                PASS
+  riscv_rand_instr_test seed 203                PASS
+  riscv_rand_instr_test seed 204                PASS
+Random totals: 20/20 PASS
+
+Overall totals: 34/34 PASS
+
+== Coverage summary ==
+    Assertions                     146       136        10         1    93.15%
+    Covergroups                     12        na        na         1    84.65%
+            Covergroup Bins       1667      1171       496         1    70.24%
+Total coverage (filtered view): 53.86%
+
+== User covergroup summary ==
+  rvfi_cg                      84.44%
+  mem_cg                       79.16%
+  single_instr_cg              96.87%
+  exception_illegal_cg         75.14%
+  lsu_corner_cg                77.68%
+  branch_jump_cg               90.00%
+  csr_priv_cg                  88.88%
+  interrupt_debug_cg           80.00%
+  pipeline_hazard_cg           93.75%
+  irq_cg                       83.20%
+  ctrl_cg                      73.33%
+  vplan_cg                     93.33%
+
+== First errors ==
